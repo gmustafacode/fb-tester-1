@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f7fb">
+  <title>Facebook Publisher</title>
+  <style>
+    :root{font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#172033;background:#f5f7fb;font-synthesis:none}
+    *{box-sizing:border-box}body{margin:0;min-height:100vh;padding:36px 16px;background:linear-gradient(145deg,#f4f7ff,#f7f8fb 55%,#eef3ff)}
+    main{max-width:760px;margin:0 auto}.top{margin:0 0 24px}.eyebrow{font-size:12px;font-weight:750;letter-spacing:.12em;text-transform:uppercase;color:#4263a8}
+    h1{font-size:clamp(28px,5vw,38px);letter-spacing:-.04em;margin:8px 0}.sub{color:#667085;margin:0;line-height:1.6}
+    .card{background:#fff;border:1px solid #e6eaf2;border-radius:18px;padding:24px;margin:16px 0;box-shadow:0 8px 30px rgba(28,48,88,.05)}
+    .row{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}.status{display:flex;align-items:center;gap:9px;font-weight:650}
+    .dot{width:9px;height:9px;border-radius:50%;background:#98a2b3}.dot.on{background:#16a36a;box-shadow:0 0 0 4px #e7f7ef}
+    button{border:0;border-radius:10px;padding:12px 17px;font-weight:700;font-size:14px;cursor:pointer;transition:.15s}
+    button:disabled{opacity:.5;cursor:not-allowed}.primary{background:#1877f2;color:white}.primary:hover:not(:disabled){background:#1265d6}
+    .secondary{background:#eef2f8;color:#344054}.danger{background:#fff0f0;color:#b42318}
+    label{display:block;font-size:13px;font-weight:700;margin:18px 0 8px;color:#344054}
+    select,textarea{width:100%;border:1px solid #d8deea;border-radius:10px;padding:12px 13px;font:inherit;color:#172033;background:#fff;outline:none}
+    select:focus,textarea:focus{border-color:#4285ed;box-shadow:0 0 0 3px #e8f1ff}
+    textarea{min-height:170px;resize:vertical;line-height:1.55} .meta{font-size:12px;color:#667085;text-align:right;margin-top:7px}
+    .notice{display:none;border-radius:10px;padding:12px 14px;margin-top:16px;font-size:14px;line-height:1.5}
+    .notice.show{display:block}.notice.ok{background:#eaf8f0;color:#12643d}.notice.err{background:#fff0f0;color:#a52626}
+    .muted{font-size:13px;color:#667085;line-height:1.6}.actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px}
+    footer{text-align:center;color:#98a2b3;font-size:12px;padding:12px}
+    @media(max-width:520px){body{padding:22px 12px}.card{padding:18px}.row button{width:100%}}
+  </style>
+</head>
+<body>
+<main>
+  <header class="top">
+    <div class="eyebrow">Standalone Meta integration tester</div>
+    <h1>Facebook Publisher</h1>
+    <p class="sub">Connect a Facebook account, choose a Page you manage, and publish a text post.</p>
+  </header>
+
+  <section class="card">
+    <div class="row">
+      <div>
+        <div class="status"><span id="statusDot" class="dot"></span><span id="statusText">Checking connection…</span></div>
+        <p id="accountName" class="muted">Your Facebook account status will appear here.</p>
+      </div>
+      <button id="connectBtn" class="primary">Connect Facebook</button>
+    </div>
+    <div id="notice" class="notice" role="status" aria-live="polite"></div>
+  </section>
+
+  <section class="card">
+    <h2 style="font-size:19px;margin:0">Create a Page post</h2>
+    <p class="muted">Only Pages returned by Meta for this connected account can be selected.</p>
+    <label for="pageSelect">Facebook Page</label>
+    <select id="pageSelect" disabled><option value="">Connect Facebook to load Pages</option></select>
+    <label for="postText">Post text</label>
+    <textarea id="postText" maxlength="63206" placeholder="Write your Facebook Page post…" disabled></textarea>
+    <div class="meta"><span id="charCount">0</span> / 63,206 characters</div>
+    <div class="actions">
+      <button id="publishBtn" class="primary" disabled>Publish post</button>
+      <button id="disconnectBtn" class="danger" disabled>Disconnect</button>
+    </div>
+  </section>
+  <footer>Access tokens are stored in your browser (localStorage), not on a server.</footer>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const SESSION_KEY = "fbp_session";
+  let session = null; // { userId, userName, userToken, pages:[{id,name,token,tasks}], connectedAt }
+
+  const notice = (message, type = "ok") => {
+    $("notice").textContent = message;
+    $("notice").className = `notice show ${type}`;
+  };
+  const clearNotice = () => { $("notice").textContent = ""; $("notice").className = "notice"; };
+
+  const loadSession = () => {
+    try { session = JSON.parse(localStorage.getItem(SESSION_KEY) || "null"); } catch { session = null; }
+  };
+  const saveSession = (data) => { session = data; localStorage.setItem(SESSION_KEY, JSON.stringify(data)); };
+  const clearSession = () => { session = null; localStorage.removeItem(SESSION_KEY); };
+
+  const setConnected = (connected, account, pages = []) => {
+    $("statusDot").classList.toggle("on", connected);
+    $("statusText").textContent = connected ? "Facebook connected" : "Facebook not connected";
+    $("accountName").textContent = connected ? `Connected account: ${account?.name || "Facebook user"}` : "Connect a Facebook account to load managed Pages.";
+    $("connectBtn").textContent = connected ? "Reconnect Facebook" : "Connect Facebook";
+    $("pageSelect").disabled = !connected || pages.length === 0;
+    $("postText").disabled = !connected;
+    $("publishBtn").disabled = !connected || pages.length === 0;
+    $("disconnectBtn").disabled = !connected;
+    $("pageSelect").innerHTML = "";
+    if (!pages.length) {
+      const option = document.createElement("option");
+      option.value = "";
+      option.textContent = connected ? "No Pages were returned by Meta" : "Connect Facebook to load Pages";
+      $("pageSelect").append(option);
+    } else {
+      const placeholder = document.createElement("option");
+      placeholder.value = "";
+      placeholder.textContent = "Select a Facebook Page";
+      $("pageSelect").append(placeholder);
+      pages.forEach(page => {
+        const option = document.createElement("option");
+        option.value = page.id;
+        option.textContent = page.name;
+        $("pageSelect").append(option);
+      });
+    }
+  };
+
+  async function api(url, options = {}) {
+    const response = await fetch(url, { credentials: "same-origin", ...options, headers: { "content-type": "application/json", ...(options.headers || {}) } });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
+    return data;
+  }
+
+  async function refresh() {
+    loadSession();
+    if (!session?.userToken) { setConnected(false); clearNotice(); return; }
+    try {
+      const data = await api("/api/connection", { method: "POST", body: JSON.stringify({
+        userToken: session.userToken, pages: (session.pages || []).map(p => ({ id: p.id, name: p.name })), connectedAt: session.connectedAt
+      }) });
+      if (data.expired) { clearSession(); setConnected(false); notice(data.message || "Facebook token expired. Connect Facebook again.", "err"); return; }
+      setConnected(data.connected, data.account, data.pages || (session.pages || []));
+    } catch (error) {
+      setConnected(false);
+      notice(error.message, "err");
+    }
+  }
+
+  $("connectBtn").addEventListener("click", () => { location.href = "/api/auth/facebook/start"; });
+  $("postText").addEventListener("input", () => { $("charCount").textContent = $("postText").value.length.toLocaleString(); });
+
+  $("publishBtn").addEventListener("click", async () => {
+    const page = (session?.pages || []).find(p => p.id === $("pageSelect").value);
+    if (!page?.token) { notice("No stored Page token. Connect Facebook again.", "err"); return; }
+    $("publishBtn").disabled = true;
+    try {
+      const data = await api("/api/publish", { method: "POST", body: JSON.stringify({ pageId: page.id, pageToken: page.token, message: $("postText").value }) });
+      notice(`${data.message} Page: ${data.page}. Post ID: ${data.postId}`, "ok");
+      $("postText").value = "";
+      $("charCount").textContent = "0";
+    } catch (error) {
+      notice(error.message, "err");
+    } finally { $("publishBtn").disabled = !$("pageSelect").value; }
+  });
+
+  $("disconnectBtn").addEventListener("click", () => {
+    clearSession();
+    setConnected(false);
+    notice("Facebook connection removed from this browser.", "ok");
+  });
+
+  const params = new URLSearchParams(location.search);
+  if (params.has("connected") || params.has("oauth_error")) history.replaceState({}, "", "/");
+  if (params.has("connected")) notice("Facebook connected. Choose a Page to publish.", "ok");
+  if (params.has("oauth_error")) notice(`Facebook login error: ${params.get("oauth_error")}`, "err");
+  refresh();
+})();
+</script>
+</body>
+</html>
